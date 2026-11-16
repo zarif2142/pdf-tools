@@ -150,6 +150,7 @@ const ICONS = {
   info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/>',
   edit: '<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="m13.5 6.5 4 4"/>',
   sign: '<path d="M3 17c3-1 4-6 6-6s1 5 3 5 2-3 4-3 2 2 5 2"/><path d="M4 21h16"/>',
+  link: '<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>',
 };
 
 const icon = (name) => h("span", { class: "icon", "aria-hidden": "true",
@@ -197,8 +198,17 @@ function resetState() {
 
 // ------------------------------------------------------------- routing ---
 
+// Readable names people link to, mapped to the tool they mean.
+const ALIASES = {
+  "image-to-pdf": "img2pdf",
+  "pdf-to-image": "pdf2img",
+  protect: "lock",
+  metadata: "clean",
+};
+
 function route() {
-  const id = location.hash.slice(1);
+  const hash = location.hash.slice(1).toLowerCase();
+  const id = ALIASES[hash] || hash;
   const t = TOOLS.find((x) => x.id === id);
   resetState();
   tool = t || null;
@@ -207,9 +217,11 @@ function route() {
 }
 window.addEventListener("hashchange", route);
 
+const HOME_TITLE = document.title; // the descriptive title in index.html
+
 function render() {
   app.replaceChildren(tool ? toolView() : homeView());
-  document.title = tool ? `${tool.title} · PDF Tools` : "PDF Tools";
+  document.title = tool ? `${tool.title} · PDF Tools` : HOME_TITLE;
 }
 
 function homeView() {
@@ -239,8 +251,9 @@ function aboutSection() {
 
 function toolView() {
   const view = h("div", { class: "tool" });
-  const back = h("a", { class: "back", href: "#" }, "← All tools");
-  view.append(back, h("header", { class: "tool-head" }, icon(tool.id), h("div", {},
+  const nav = h("div", { class: "tool-nav" },
+    h("a", { class: "back", href: "#" }, "← All tools"), copyLinkButton());
+  view.append(nav, h("header", { class: "tool-head" }, icon(tool.id), h("div", {},
     h("h1", {}, tool.title), h("p", {}, tool.blurb))));
 
   const picker = filePicker();
@@ -262,6 +275,37 @@ function toolView() {
   currentView = view;
   refresh();
   return view;
+}
+
+// Copies this tool's address (always its own name, even if it was opened by an
+// alias), so it can be sent to someone or bookmarked.
+function copyLinkButton() {
+  const url = `${location.origin}${location.pathname}#${tool.id}`;
+  const label = h("span", { "aria-live": "polite" }, "Copy link");
+  let timer = 0;
+  return h("button", { type: "button", class: "btn small ghost copy-link", title: url,
+    onclick: async () => {
+      label.textContent = (await copyText(url)) ? "Copied" : "Couldn't copy";
+      clearTimeout(timer);
+      timer = setTimeout(() => { label.textContent = "Copy link"; }, 2000);
+    } }, icon("link"), label);
+}
+
+async function copyText(text) {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    // No clipboard API (older browsers, or not allowed): copy from a hidden box.
+    const box = h("textarea", { readonly: true, style: "position:fixed;top:0;opacity:0" });
+    box.value = text;
+    document.body.append(box);
+    box.select();
+    let ok = false;
+    try { ok = document.execCommand("copy"); } catch {}
+    box.remove();
+    return ok;
+  }
 }
 
 let currentView = null;

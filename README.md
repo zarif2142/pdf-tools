@@ -25,6 +25,10 @@ pages (reorder / rotate / delete with thumbnails), split, images to PDF, PDF to
 images, convert images (HEIC/PNG/WEBP/JPG, resize), add password (AES-256),
 remove password, remove hidden metadata, PDF info.
 
+**Links:** each tool has its own address, like `#compress`. Readable names work
+too (`#image-to-pdf`, `#pdf-to-image`, `#protect`, `#metadata`, any letter case),
+and every tool has a **Copy link** button that copies its address.
+
 **Saving results:**
 - Every result can be renamed before saving. Images to PDF also asks for a name up front.
 - On an iPhone, **Save to Files** opens the share sheet, which keeps the name.
