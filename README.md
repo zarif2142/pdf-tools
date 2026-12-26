@@ -94,6 +94,8 @@ server); it says so on the page. Its server is a Cloudflare Worker in
   separate assistant page is the one exception, see above.)
 - The page's Content-Security-Policy (top of `web/index.html`) makes the browser
   refuse connections to any other site, so a bug can't upload a file either.
+  Background workers are started through `web/safe-worker.js`, because a worker
+  loaded straight from its address would not be covered by that policy.
 - Every job runs in a fresh background worker that is destroyed afterwards.
   Nothing is stored; closing the tab clears everything.
 - All third-party code is bundled in `web/vendor/` at pinned versions with

@@ -16,6 +16,7 @@ const CORE = [
   "images-to-pdf.js",
   "zip.js",
   "worker.js",
+  "safe-worker.js",
   "fill-core.js",
   "edit-core.js",
   "fill-sign.js",

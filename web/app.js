@@ -5,6 +5,7 @@
 import { imagesToPdf } from "./images-to-pdf.js";
 import { convertImage, OUTPUT_TYPES } from "./images.js";
 import { makeZip } from "./zip.js";
+import { safeWorker, SITE } from "./safe-worker.js";
 import { fillSignView, disposeFillSign } from "./fill-sign.js";
 import { docEditView, disposeDocEdit } from "./doc-edit.js";
 
@@ -73,7 +74,7 @@ const qpdfRange = ([a, b]) => (a === b ? `${a}` : `${a}-${b}`); // qpdf accepts 
 // Each job gets a brand-new worker that is destroyed when it finishes.
 function job(msg, onProgress) {
   return new Promise((resolve, reject) => {
-    const w = new Worker("worker.js");
+    const w = safeWorker("worker.js");
     w.onmessage = ({ data }) => {
       if (data.type === "progress") return onProgress?.(data.text, data.frac);
       w.terminate();
@@ -94,10 +95,9 @@ let pdfjsWorker = null;
 async function pdfjs() {
   if (!pdfjsLib) {
     pdfjsLib = await import("./vendor/pdfjs/pdf.min.mjs");
-    pdfjsLib.GlobalWorkerOptions.workerSrc = "vendor/pdfjs/pdf.worker.min.mjs";
     // One long-lived worker shared by every document, so closing one document
     // can never tear down the worker another document is still using.
-    pdfjsWorker = new pdfjsLib.PDFWorker();
+    pdfjsWorker = new pdfjsLib.PDFWorker({ port: safeWorker("vendor/pdfjs/pdf.worker.min.mjs", { module: true }) });
   }
   return pdfjsLib;
 }
@@ -111,10 +111,10 @@ async function openPdfjs(data, password) {
     isEvalSupported: false,
     enableXfa: false,
     fontExtraProperties: true, // font names and bold/italic, for matching fonts when editing text
-    cMapUrl: "vendor/pdfjs/cmaps/",
-    standardFontDataUrl: "vendor/pdfjs/standard_fonts/",
-    wasmUrl: "vendor/pdfjs/wasm/",
-    iccUrl: "vendor/pdfjs/iccs/",
+    cMapUrl: `${SITE}vendor/pdfjs/cmaps/`,
+    standardFontDataUrl: `${SITE}vendor/pdfjs/standard_fonts/`,
+    wasmUrl: `${SITE}vendor/pdfjs/wasm/`,
+    iccUrl: `${SITE}vendor/pdfjs/iccs/`,
   });
   const doc = await task.promise;
   doc.close = () => task.destroy(); // frees the document (the shared worker stays)

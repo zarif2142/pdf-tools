@@ -4,22 +4,23 @@
 // no file data outlives the job. Inside, every qpdf call gets its own in-memory
 // filesystem; nothing is ever written to disk or sent over the network.
 
-importScripts("vendor/qpdf/qpdf.js"); // defines the global factory `Module`
-importScripts("fill-core.js"); // defines FillCore
-importScripts("edit-core.js"); // defines EditCore
+// SITE is set by safe-worker.js, which starts this worker.
+importScripts(`${SITE}vendor/qpdf/qpdf.js`); // defines the global factory `Module`
+importScripts(`${SITE}fill-core.js`); // defines FillCore
+importScripts(`${SITE}edit-core.js`); // defines EditCore
 
 let wasmModule = null;
 
 async function newQpdf() {
   // compiled once per job, then instantiated fresh for every qpdf call
-  wasmModule ??= await WebAssembly.compileStreaming(fetch("vendor/qpdf/qpdf.wasm"));
+  wasmModule ??= await WebAssembly.compileStreaming(fetch(`${SITE}vendor/qpdf/qpdf.wasm`));
   const log = [];
   const q = await Module({
     instantiateWasm(imports, done) {
       WebAssembly.instantiate(wasmModule, imports).then((inst) => done(inst, wasmModule));
       return {};
     },
-    locateFile: (p) => `vendor/qpdf/${p}`,
+    locateFile: (p) => `${SITE}vendor/qpdf/${p}`,
     noInitialRun: true,
     print: (s) => log.push(s),
     printErr: (s) => log.push(s),
