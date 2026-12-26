@@ -17,6 +17,7 @@ const CORE = [
   "zip.js",
   "worker.js",
   "safe-worker.js",
+  "pdf-preview.js",
   "scan.js",
   "scan-core.js",
   "scan-worker.js",

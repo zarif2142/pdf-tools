@@ -3,8 +3,9 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   orderCorners, isValidQuad, moveCorner, insetQuad, scaleQuad, quadArea, fitSize, outputSize,
-  squareToQuad, warp, paperGrid, documentTone, bwTone, adjustTone, applyFilter, detectPage, cameraHint, movePage,
+  squareToQuad, warp, paperGrid, documentTone, bwTone, adjustTone, applyFilter, detectPage, cameraHint, movePage, scanName, tuckIn,
 } from "../web/scan-core.js";
+import { imagesToPdf } from "../web/images-to-pdf.js";
 
 const P = (x, y) => ({ x, y });
 const near = (a, b, tol, msg) => assert.ok(Math.abs(a - b) <= tol, `${msg || ""} ${a} is not within ${tol} of ${b}`);
@@ -249,4 +250,27 @@ test("reordering pages", () => {
   assert.deepEqual(movePage(l, 3, 0), ["d", "a", "b", "c"]);
   assert.deepEqual(l, ["a", "b", "c", "d"], "the original is untouched");
   for (const [f, t] of [[0, 0], [-1, 1], [0, 4], [9, 0]]) assert.equal(movePage(l, f, t), l);
+});
+
+test("tucking in moves each side by the same distance", () => {
+  const q = tuckIn([{ x: 10, y: 20 }, { x: 110, y: 20 }, { x: 110, y: 320 }, { x: 10, y: 320 }], 2);
+  assert.deepEqual(q, [{ x: 12, y: 22 }, { x: 108, y: 22 }, { x: 108, y: 318 }, { x: 12, y: 318 }]);
+});
+
+// -------------------------------------------------------- making the PDF
+
+test("the suggested name uses the local date", () => {
+  assert.equal(scanName(new Date(2026, 11, 26, 23, 59)), "Scan-2026-12-26");
+  assert.equal(scanName(new Date(2027, 0, 5)), "Scan-2027-01-05");
+});
+
+test("pages keep their order, sit on the chosen paper, and wide ones turn it sideways", async () => {
+  // just enough of a JPEG for its size to be read: start, frame header, scan
+  const jpeg = (w, h) => new Blob([new Uint8Array([0xff, 0xd8, 0xff, 0xc0, 0, 17, 8, h >> 8, h & 255, w >> 8, w & 255, 3, 1, 17, 0, 2, 17, 0, 3, 17, 0, 0xff, 0xda, 0, 2, 0xff, 0xd9])], { type: "image/jpeg" });
+  const text = async (size) => Buffer.from((await imagesToPdf([jpeg(1700, 2200), jpeg(2200, 1700), jpeg(400, 1900)], size, null, "Scan")).data).toString("latin1");
+  const letter = await text("letter");
+  assert.deepEqual([...letter.matchAll(/MediaBox \[0 0 ([\d.]+ [\d.]+)\]/g)].map((m) => m[1]), ["612 792", "792 612", "612 792"]);
+  assert.deepEqual([...letter.matchAll(/\/Width (\d+)/g)].map((m) => m[1]), ["1700", "2200", "400"]);
+  assert.match(await text("a4"), /MediaBox \[0 0 595\.28 841\.89\]/);
+  for (const m of letter.matchAll(/q ([\d.-]+) [\d.-]+ [\d.-]+ ([\d.-]+) /g)) near(m[1] / m[2], [1700 / 2200, 2200 / 1700, 400 / 1900].find((r) => Math.abs(r - m[1] / m[2]) < 0.01) ?? 0, 0.01, "not stretched:");
 });

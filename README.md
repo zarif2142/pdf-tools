@@ -20,7 +20,7 @@ Both are thin layers over well-known open-source engines:
 
 ## Website
 
-Tools: edit PDF, fill & sign, compress (including "get it under N MB"), merge, organize
+Tools: scan pages, edit PDF, fill & sign, compress (including "get it under N MB"), merge, organize
 pages (reorder / rotate / delete with thumbnails), split, images to PDF, PDF to
 images, convert images (HEIC/PNG/WEBP/JPG, resize), add password (AES-256),
 remove password, remove hidden metadata, PDF info.
@@ -33,6 +33,22 @@ and every tool has a **Copy link** button that copies its address.
 - Every result can be renamed before saving. Images to PDF also asks for a name up front.
 - On an iPhone, **Save to Files** opens the share sheet, which keeps the name.
 - **Open** shows the file at an address ending in its name, so saving it from the browser's PDF viewer keeps the name too.
+
+### Scan pages
+
+- Turns paper into a PDF with the phone's camera, or from photos already taken.
+  It finds the page, straightens it and cleans it up. Corners, filters,
+  brightness, rotation and page order can all be changed at any time.
+- **Preview:** the finished PDF is drawn on the page by pdf.js
+  (`web/pdf-preview.js`), because phones handle PDFs in a frame or a new tab
+  differently. Images to PDF shows the same preview.
+- **Privacy:** scanned pages live only in the open tab and are never stored, so
+  it asks before you leave with pages you haven't shared or downloaded.
+- **Limits:** photos are kept at up to 12 megapixels and one is open at a time,
+  to stay within a mid-range phone's memory.
+- Page finding, straightening and filters are in `web/scan-core.js` (plain JS,
+  tested in Node), the heavy work runs in `web/scan-worker.js`, and the screens
+  are in `web/scan.js`. No scanning library is used.
 
 ### Fill & sign
 

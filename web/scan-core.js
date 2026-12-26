@@ -51,6 +51,18 @@ export function moveCorner(q, i, to) {
 export const insetQuad = (m = 0.08) =>
   [{ x: m, y: m }, { x: 1 - m, y: m }, { x: 1 - m, y: 1 - m }, { x: m, y: 1 - m }];
 
+// Moves every side inwards by d, so a found outline that is a hair too wide
+// doesn't leave a dark line of table along the page's edge.
+export const tuckIn = (q, d) => q.map((p, i) => {
+  const out = { ...p };
+  for (const n of [q[(i + 1) % 4], q[(i + 3) % 4]]) {
+    const len = Math.hypot(n.x - p.x, n.y - p.y) || 1;
+    out.x += (d * (n.x - p.x)) / len;
+    out.y += (d * (n.y - p.y)) / len;
+  }
+  return out;
+});
+
 export const scaleQuad = (q, sx, sy) => q.map((p) => ({ x: p.x * sx, y: p.y * sy }));
 
 // ---------------------------------------------------------------- sizes ---
@@ -495,6 +507,21 @@ export function cameraHint(recent) {
   const run = recent.slice(-3);
   const steady = run.length === 3 && run.every((q) => q && q.every((p, i) => dist(p, last[i]) < 0.025));
   return steady ? { ready: true, text: "Looks good" } : { ready: false, text: "Hold steady" };
+}
+
+// --------------------------------------------------------- making the PDF ---
+
+// Longest side in pixels and JPEG quality of each page. On US Letter these are
+// about 130, 200 and 290 dots per inch.
+export const QUALITIES = {
+  small: { maxSide: 1400, quality: 0.6 },
+  balanced: { maxSide: 2200, quality: 0.75 },
+  best: { maxSide: 3300, quality: 0.88 },
+};
+
+export function scanName(date) {
+  const two = (n) => String(n).padStart(2, "0");
+  return `Scan-${date.getFullYear()}-${two(date.getMonth() + 1)}-${two(date.getDate())}`;
 }
 
 // ------------------------------------------------------------ page list ---

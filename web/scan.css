@@ -29,7 +29,7 @@
 .scan-notice.error { background: var(--err-soft); color: var(--err); }
 
 .scan-actions, .scan-pair, .scan-tools { display: flex; flex-wrap: wrap; gap: 10px; }
-.scan-actions > .btn { flex: 1 1 100%; }
+.scan-actions > .btn { flex: 1 1 0; padding-inline: 10px; }
 /* the main button never needs scrolling to */
 .scan-actions.stick { position: sticky; bottom: 0; z-index: 5; padding: 8px 0 max(8px, env(safe-area-inset-bottom)); background: var(--bg); }
 .scan-pair > .btn, .scan-tools > .btn { flex: 1 1 0; min-width: min-content; padding-inline: 10px; }
@@ -96,6 +96,15 @@ body.scan-full { overflow: hidden; }
 .scan-slider { display: flex; flex-direction: column; font-weight: 600; }
 .scan-slider input { width: 100%; height: 48px; margin: 0; }
 
+/* ----------------------------------------------------------- make, result */
+
+.scan-part { display: flex; flex-direction: column; gap: 8px; }
+.scan-part .name-input { min-height: 48px; font-size: 18px; }
+.chip small { display: block; font-weight: 400; font-size: 14px; color: var(--muted); }
+.scan-make .chips { grid-template-columns: repeat(auto-fit, minmax(96px, 1fr)); }
+.scan-actions > .scan-notice { flex: 1 1 100%; margin: 0; }
+.scan-notice.ok { background: var(--ok-soft); color: var(--ok); }
+
 /* -------------------------------------------------------------- pages */
 
 .scan-pages { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
@@ -109,5 +118,4 @@ body.scan-full { overflow: hidden; }
 
 @media (min-width: 700px) {
   .scan > div:not(.scan-camera) { max-width: 640px; margin-inline: auto; }
-  .scan-actions > .btn { flex: 1 1 0; }
 }

@@ -5,6 +5,7 @@
 import { imagesToPdf } from "./images-to-pdf.js";
 import { convertImage, OUTPUT_TYPES } from "./images.js";
 import { makeZip } from "./zip.js";
+import { pdfPreview } from "./pdf-preview.js";
 import { safeWorker, SITE } from "./safe-worker.js";
 import { fillSignView, disposeFillSign } from "./fill-sign.js";
 import { docEditView, disposeDocEdit } from "./doc-edit.js";
@@ -196,6 +197,7 @@ function resetState() {
   disposeFillSign();
   disposeDocEdit();
   scanner?.disposeScan();
+  closePreview();
   items = [];
   opts = {};
   busy = false;
@@ -304,7 +306,7 @@ async function openScanner(view) {
       document.head.append(h("link", { rel: "stylesheet", href: "scan.css", onload: resolve, onerror: reject }));
     })]);
     scanner = module;
-    if (view.isConnected) box.replaceChildren(scanner.scanView({ h, icon, fmtSize }));
+    if (view.isConnected) box.replaceChildren(scanner.scanView({ h, icon, fmtSize, job, openPdfjs, doubleCheck, cleanName }));
   } catch (e) {
     console.error(e);
     document.querySelector('link[href="scan.css"]')?.remove();
@@ -963,6 +965,8 @@ async function runImg2pdf() {
   const name = `${title}.pdf`;
   setStatus(`Done. ${built.pages} page${built.pages === 1 ? "" : "s"}.`, null, "ok");
   showResults([{ name, data: r.files[0].data, type: "application/pdf" }]);
+  preview = pdfPreview({ h, openPdfjs }, r.files[0].data);
+  currentView.results.querySelector(".result-list").after(preview.el);
 }
 
 // --- convert images
@@ -1006,7 +1010,14 @@ async function runConvert() {
 
 // -------------------------------------------------------------- results ---
 
+let preview = null; // the PDF shown under the results, if any
+function closePreview() {
+  preview?.close();
+  preview = null;
+}
+
 function showResults(files, zipName) {
+  closePreview();
   const box = currentView.results;
   box.replaceChildren();
   const entries = files.map((f) => {
@@ -1094,5 +1105,3 @@ function clearViews() {
 if ("serviceWorker" in navigator && location.protocol === "https:") {
   navigator.serviceWorker.register("sw.js").catch(() => {});
 }
-clearViews(); // files opened in an earlier visit
-route();

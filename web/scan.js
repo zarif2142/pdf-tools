@@ -7,15 +7,17 @@
 // clears it.
 
 import { decodeToBitmap, isHeic } from "./images.js";
+import { imagesToPdf } from "./images-to-pdf.js";
+import { pdfPreview } from "./pdf-preview.js";
 import { safeWorker } from "./safe-worker.js";
-import { cameraHint, fitSize, insetQuad, moveCorner, movePage, DETECT_SIDE } from "./scan-core.js";
+import { cameraHint, fitSize, insetQuad, moveCorner, movePage, scanName, DETECT_SIDE, QUALITIES } from "./scan-core.js";
 
 const FILTER_NAMES = [["document", "Document"], ["original", "Original"], ["grayscale", "Grayscale"], ["bw", "Black & white"]];
 const CORNER_NAMES = ["Top left corner", "Top right corner", "Bottom right corner", "Bottom left corner"];
 const PREVIEW_SIDE = 1200;
 const THUMB_SIDE = 480;
 
-let h, icon, fmtSize;
+let h, icon, fmtSize, app; // app: the helpers app.js shares with its tools
 let root = null;
 let screen = null; // { el, back, close }
 let pages = [];
@@ -27,6 +29,8 @@ let undo = null;
 let flashWanted = false;
 let facing = "environment";
 let entryHash = "";
+let saved = false; // the pages as they are now have been shared or downloaded
+const choices = { size: "letter", quality: "balanced", name: "" };
 let nextId = 1;
 
 // -------------------------------------------------------------- worker ---
@@ -64,7 +68,7 @@ function stopWorker() {
 
 // ---------------------------------------------------------- open, leave ---
 
-const unsaved = () => pages.length > 0 || !!draft;
+const unsaved = () => (pages.length > 0 && !saved) || !!draft;
 
 function warnOnClose(e) {
   if (unsaved()) { e.preventDefault(); e.returnValue = ""; }
@@ -79,7 +83,7 @@ export function okToLeaveScan() {
 }
 
 export function scanView(ctx) {
-  ({ h, icon, fmtSize } = ctx);
+  ({ h, icon, fmtSize } = app = ctx);
   root = h("div", { class: "scan" });
   entryHash = location.hash;
   addEventListener("beforeunload", warnOnClose);
@@ -102,6 +106,8 @@ export function disposeScan() {
   root = screen = draft = undo = notice = null;
   pages = [];
   queue = [];
+  saved = false;
+  choices.name = "";
 }
 
 // The phone's Back button goes back one screen instead of leaving the tool:
@@ -585,6 +591,7 @@ async function keep(d) {
   else { d.id = nextId++; pages.push(d); }
   undo = null;
   draft = null;
+  saved = false;
   nextPhoto(); // or the page list, when there are no more photos waiting
 }
 
@@ -594,7 +601,7 @@ function listScreen(focus) {
   draft = null;
   const n = pages.length;
   const pick = photoInput();
-  const change = (next, label, u = null) => { pages = next; undo = u; listScreen(label); };
+  const change = (next, label, u = null) => { pages = next; undo = u; saved = false; listScreen(label); };
   const icn = (label, glyph, onclick, disabled) => h("button", { type: "button", class: "icon-btn", "aria-label": label, title: label, disabled, onclick }, glyph);
 
   const rows = pages.map((p, i) => {
@@ -623,14 +630,112 @@ function listScreen(focus) {
     n > 0 && h("p", { class: "hint" }, `About ${fmtSize(size)} as a PDF. Pages are not saved until you make the PDF.`),
     h("ol", { class: "scan-pages" }, rows),
     button("Add from your photos", () => pick.click()),
-    h("div", { class: "scan-actions stick" }, button("Add another page", () => cameraScreen(), "primary")),
+    h("div", { class: "scan-actions stick" }, button("Add another page", () => cameraScreen(), n ? "" : "primary"),
+      n > 0 && button("Make PDF", makeScreen, "primary")),
     pick), { back: leaveList });
   if (focus) root.querySelector(`[aria-label="${focus}"]:not(:disabled)`)?.focus({ preventScroll: true });
 }
 
 function leaveList() {
-  if (pages.length && !okToLeaveScan()) return listScreen();
+  if (!okToLeaveScan()) return listScreen();
+  startAgain();
+}
+
+function startAgain() {
   pages = [];
   undo = null;
+  saved = false;
+  choices.name = "";
   startScreen();
+}
+
+// --------------------------------------------------------- 6. make the PDF ---
+
+function choice(name, options) {
+  return h("div", { class: "chips", role: "group", "aria-label": name }, options.map(([value, label, sub]) =>
+    h("button", { type: "button", class: "chip", "aria-pressed": String(choices[name] === value), onclick: (e) => {
+      choices[name] = value;
+      e.currentTarget.parentNode.querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", String(b === e.currentTarget)));
+    } }, label, sub && h("small", {}, sub))));
+}
+
+function makeScreen() {
+  const suggested = scanName(new Date());
+  const input = h("input", { type: "text", class: "name-input", value: choices.name || suggested, autocomplete: "off", spellcheck: "false",
+    enterkeyhint: "done", oninput: () => { choices.name = input.value; }, onkeydown: (e) => { if (e.key === "Enter") input.blur(); } });
+  const part = (label, el) => h("div", { class: "scan-part" }, h("strong", {}, label), el);
+  show(h("div", { class: "scan-make" }, topRow("Make your PDF"),
+    h("label", { class: "scan-part" }, h("strong", {}, "Name"), h("span", { class: "name-row" }, input, h("span", { class: "ext" }, ".pdf"))),
+    part("Paper size", choice("size", [["letter", "Letter", "Canada and US"], ["a4", "A4", "Most other countries"]])),
+    part("Quality", choice("quality", [["small", "Small", "Easy to email"], ["balanced", "Balanced", "Good for most"], ["best", "Best", "Bigger file"]])),
+    h("div", { class: "scan-actions stick" }, button("Make PDF", () => makePdf(app.cleanName(input.value.trim().replace(/(\.pdf)+$/i, ""), suggested)), "primary"))),
+  { back: listScreen });
+}
+
+async function makePdf(name) {
+  const n = pages.length, list = [...pages];
+  const text = h("p", { class: "scan-progress", role: "status" }, "Getting ready…");
+  const bar = h("progress", { max: "1", value: "0" });
+  show(h("div", { class: "scan-busy" }, title("Making your PDF"), text, bar, button("Stop", goBack)), { back: makeScreen });
+  const mine = screen, here = () => screen === mine;
+  const say = (words, part) => { text.textContent = words; bar.value = part; };
+  try {
+    const jpegs = [];
+    for (let i = 0; i < n; i++) {
+      say(`Working on page ${i + 1} of ${n}…`, (i / n) * 0.8);
+      const r = await ask("render", { ...settings(list[i]), ...QUALITIES[choices.quality] });
+      if (!here()) return;
+      jpegs.push(r.blob);
+    }
+    say("Putting the pages together…", 0.85);
+    const built = await imagesToPdf(jpegs, choices.size, null, name);
+    if (!here()) return;
+    say("Checking the PDF…", 0.92);
+    const r = await app.job({ op: "runQpdf", inputs: [built.data], commands: [{
+      args: ["/in0.pdf", "--object-streams=generate", "/out/x.pdf"], outputs: ["/out/x.pdf"], names: ["x"],
+      expectPages: [n], label: "Checking…" }] });
+    const data = r.files[0].data;
+    await app.doubleCheck(data, null, n);
+    if (here()) resultScreen(name, data);
+  } catch (e) {
+    console.error(e);
+    if (!here()) return;
+    notice = { kind: "error", text: "The PDF couldn't be made. Your pages are still here. Close other apps and tabs, or pick Small quality, then try again." };
+    listScreen();
+  }
+}
+
+// ------------------------------------------------------------ 7. result ---
+
+function resultScreen(name, data) {
+  const file = new File([data], `${name}.pdf`, { type: "application/pdf" });
+  const url = URL.createObjectURL(file);
+  const preview = pdfPreview(app, data);
+  const told = h("p", { class: "scan-notice ok", role: "status", hidden: true });
+  const tell = (text) => { saved = true; told.textContent = text; told.hidden = false; };
+  const download = h("a", { class: "btn big", href: url, download: file.name,
+    onclick: () => tell("Downloaded. Look in your Downloads folder.") }, "Download");
+  let canShare = false;
+  try { canShare = !!navigator.canShare?.({ files: [file] }); } catch {}
+  const share = canShare && button("Share", async () => {
+    try {
+      await navigator.share({ files: [file] });
+      tell("Shared.");
+    } catch (e) {
+      if (e.name === "AbortError") return; // closed the share menu
+      console.error(e);
+      download.click();
+    }
+  }, "primary");
+  if (!share) download.classList.add("primary");
+  show(h("div", { class: "scan-result" }, topRow("Your PDF is ready"),
+    h("p", { class: "hint" }, `${file.name}, ${fmtSize(file.size)}`),
+    preview.el,
+    h("div", { class: "scan-actions stick" }, told, share, download),
+    h("div", { class: "scan-pair" }, button("Back to pages", goBack),
+      button("Scan something new", () => { if (okToLeaveScan()) startAgain(); }))),
+  { back: listScreen, close: () => {
+    preview.close();
+    setTimeout(() => URL.revokeObjectURL(url), 60000); // a download may still be reading it
+  } });
 }

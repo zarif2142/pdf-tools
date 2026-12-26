@@ -2,7 +2,7 @@
 // is open; app.js starts it through safe-worker.js so it can't reach any other
 // site. Photos arrive and leave as memory only; nothing is stored.
 
-import { applyFilter, detectPage, fitSize, outputSize, scaleQuad, warp, DETECT_SIDE } from "./scan-core.js";
+import { applyFilter, detectPage, fitSize, outputSize, scaleQuad, tuckIn, warp, DETECT_SIDE, QUALITIES } from "./scan-core.js";
 
 // Photos are kept at up to 12 megapixels and pages made at up to 8 (about US
 // Letter at 300 dpi). One 12 MP photo is 48 MB once opened, so this is what
@@ -37,7 +37,8 @@ function findPage(bitmap) {
   const px = ctx.getImageData(0, 0, s.w, s.h).data;
   if (last) free(last);
   free(canvas);
-  return detectPage(px, s.w, s.h)?.quad || null;
+  const quad = detectPage(px, s.w, s.h)?.quad;
+  return quad ? scaleQuad(tuckIn(scaleQuad(quad, s.w, s.h), 1.25), 1 / s.w, 1 / s.h) : null;
 }
 
 // A new photo: keep an upright copy at a safe size (without location or camera
@@ -90,7 +91,7 @@ async function straighten({ blob, quad, maxSide }) {
 
 // Makes a page from its photo and settings: { blob, quad, rot, filter,
 // brightness, contrast, maxSide, quality }. Gives a picture to show, or a JPEG
-// when a quality is asked for, plus a guess at the full page's size in bytes.
+// when a quality is asked for, plus a guess at the page's size in a Balanced PDF.
 async function render(page) {
   const f = await straighten(page);
   const px = applyFilter(f === flat ? f.px.slice() : f.px, f.w, f.h, page);
@@ -106,11 +107,12 @@ async function render(page) {
     free(canvas);
     canvas = r;
   }
-  const jpeg = await canvas.convertToBlob({ type: "image/jpeg", quality: page.quality ?? 0.8 });
+  const jpeg = await canvas.convertToBlob({ type: "image/jpeg", quality: page.quality ?? QUALITIES.balanced.quality });
   const out = { w: canvas.width, h: canvas.height };
   if (page.quality) { free(canvas); return { ...out, blob: jpeg }; }
   // detail grows more slowly than pixel count
-  out.bytes = Math.round(jpeg.size * ((f.full.w * f.full.h) / (f.w * f.h)) ** 0.75);
+  const real = fitSize(f.full.w, f.full.h, Infinity, QUALITIES.balanced.maxSide);
+  out.bytes = Math.round(jpeg.size * ((real.w * real.h) / (f.w * f.h)) ** 0.88);
   out.bitmap = canvas.transferToImageBitmap();
   return out;
 }
