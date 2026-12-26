@@ -50,6 +50,13 @@ and every tool has a **Copy link** button that copies its address.
   tested in Node), the heavy work runs in `web/scan-worker.js`, and the screens
   are in `web/scan.js`. No scanning library is used.
 
+### Install and updates
+
+- **Install app** appears on the home page when the browser allows it. Other
+  phones get the steps for their own browser instead.
+- After an update, an open page reloads the next time no tool is open, so nothing
+  in progress is lost.
+
 ### Fill & sign
 
 - Fills the PDF's own form fields (text, multi-line, checkboxes, radio buttons,

@@ -186,6 +186,7 @@ let opts = {};
 let urls = [];
 let busy = false;
 let nextId = 1;
+let updated = false; // a newer version of the site has taken over (see the end of this file)
 
 function resetState() {
   urls.forEach((u) => URL.revokeObjectURL(u));
@@ -226,6 +227,7 @@ function route() {
   }
   resetState();
   tool = t || null;
+  if (updated) return location.reload(); // nothing is open now, so it's safe
   render();
   window.scrollTo(0, 0);
 }
@@ -248,7 +250,42 @@ function homeView() {
     h("nav", { class: "grid", "aria-label": "Tools" },
       TOOLS.map((t) => h("a", { class: `card ${t.id === "scan" ? "featured" : ""}`, href: `#${t.id}` },
         icon(t.id), h("span", { class: "card-title" }, t.title), h("span", { class: "card-blurb" }, t.blurb)))),
-    aboutSection());
+    installSection(), aboutSection());
+}
+
+// ------------------------------------------------------------- install ---
+
+// Chrome, Edge and Samsung Internet say when the site can be installed and let
+// our own button ask. Elsewhere there are only the steps in the browser's menu.
+let installPrompt = null;
+const isInstalled = () => matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
+const refreshInstall = () => document.querySelector(".install")?.replaceWith(installSection());
+window.addEventListener("beforeinstallprompt", (e) => { e.preventDefault(); installPrompt = e; refreshInstall(); });
+window.addEventListener("appinstalled", () => { installPrompt = null; refreshInstall(); });
+
+function installSteps() {
+  if (IOS) return ["Open this page in Safari.", "Tap the Share button (a square with an arrow pointing up).", "Scroll down and tap Add to Home Screen, then Add."];
+  if (/SamsungBrowser/.test(navigator.userAgent)) return ["Tap the menu button (three lines, at the bottom).", "Tap Add page to, or Add to.", "Tap Home screen, then Add."];
+  if (/Android/.test(navigator.userAgent)) return ["Open this page in Chrome.", "Tap the menu button (three dots, at the top).", "Tap Install app or Add to Home screen, then Install."];
+  return null;
+}
+
+function installSection() {
+  const box = h("section", { class: "install" });
+  const steps = installSteps();
+  if (isInstalled() || (!installPrompt && !steps)) box.hidden = true;
+  else if (installPrompt) {
+    box.append(h("div", {}, h("strong", {}, "Put PDF Tools on your home screen"), h("span", {}, "It opens like an app and works without internet.")),
+      h("button", { type: "button", class: "btn primary", onclick: async () => {
+        const asked = installPrompt;
+        installPrompt = null; // the browser allows each one to be used once
+        try { await asked.prompt(); await asked.userChoice; } catch (e) { console.error(e); }
+        refreshInstall();
+      } }, "Install app"));
+  } else {
+    box.append(h("details", {}, h("summary", {}, "Put PDF Tools on your home screen"), h("ol", {}, steps.map((s) => h("li", {}, s)))));
+  }
+  return box;
 }
 
 function aboutSection() {
@@ -1102,6 +1139,18 @@ function clearViews() {
 
 // ---------------------------------------------------------------- start ---
 
+// After an update the new version's files replace the old ones, and this page
+// would load new files next to its old code. It reloads the next time nothing
+// is open: right away on the home page, otherwise when the tool is left.
 if ("serviceWorker" in navigator && location.protocol === "https:") {
+  let first = !navigator.serviceWorker.controller; // taking over on the first visit isn't an update
+  navigator.serviceWorker.addEventListener("controllerchange", () => {
+    if (first) { first = false; return; }
+    if (updated) return;
+    updated = true;
+    if (!tool) location.reload();
+  });
   navigator.serviceWorker.register("sw.js").catch(() => {});
 }
+clearViews(); // files opened in an earlier visit
+route();
