@@ -49,6 +49,7 @@ and every tool has a **Copy link** button that copies its address.
 - Page finding, straightening and filters are in `web/scan-core.js` (plain JS,
   tested in Node), the heavy work runs in `web/scan-worker.js`, and the screens
   are in `web/scan.js`. No scanning library is used.
+- To try it on a phone with someone, follow [docs/phone-test.md](docs/phone-test.md).
 
 ### Install and updates
 
