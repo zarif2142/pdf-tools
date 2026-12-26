@@ -150,6 +150,9 @@ const ICONS = {
   info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/>',
   edit: '<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="m13.5 6.5 4 4"/>',
   sign: '<path d="M3 17c3-1 4-6 6-6s1 5 3 5 2-3 4-3 2 2 5 2"/><path d="M4 21h16"/>',
+  scan: '<path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3"/><path d="M8 9h8M8 12h8M8 15h5"/>',
+  camera: '<path d="M4 8h3l2-3h6l2 3h3a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z"/><circle cx="12" cy="13" r="3.5"/>',
+  photos: '<rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="10" r="2"/><path d="m21 16-5-5-8 8"/>',
   link: '<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>',
 };
 
@@ -157,6 +160,7 @@ const icon = (name) => h("span", { class: "icon", "aria-hidden": "true",
   html: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${ICONS[name]}</svg>` });
 
 const TOOLS = [
+  { id: "scan", title: "Scan pages", blurb: "Take photos of paper and turn them into a clean PDF.", kind: "scan" },
   { id: "edit", title: "Edit PDF", blurb: "Edit a PDF's text like a document, then save it as a PDF again.", kind: "pdf" },
   { id: "sign", title: "Fill & sign", blurb: "Fill in forms, add a signature, text, dates and check marks.", kind: "pdf" },
   { id: "compress", title: "Compress PDF", blurb: "Make a PDF smaller, e.g. to fit an upload limit.", kind: "pdf" },
@@ -191,6 +195,7 @@ function resetState() {
   thumbCache = new Map();
   disposeFillSign();
   disposeDocEdit();
+  scanner?.disposeScan();
   items = [];
   opts = {};
   busy = false;
@@ -204,12 +209,19 @@ const ALIASES = {
   "pdf-to-image": "pdf2img",
   protect: "lock",
   metadata: "clean",
+  "scan-pages": "scan",
+  scanner: "scan",
 };
 
 function route() {
   const hash = location.hash.slice(1).toLowerCase();
   const id = ALIASES[hash] || hash;
   const t = TOOLS.find((x) => x.id === id);
+  if (tool?.id === "scan") {
+    if (t === tool) return;
+    // scanned pages exist only in this tab, so ask before dropping them
+    if (scanner && !scanner.okToLeaveScan()) { history.pushState(null, "", "#scan"); return; }
+  }
   resetState();
   tool = t || null;
   render();
@@ -232,7 +244,7 @@ function homeView() {
         h("strong", {}, "Your files never leave this device:"),
         " everything happens inside your browser, and this page is blocked from uploading anything.")),
     h("nav", { class: "grid", "aria-label": "Tools" },
-      TOOLS.map((t) => h("a", { class: "card", href: `#${t.id}` },
+      TOOLS.map((t) => h("a", { class: `card ${t.id === "scan" ? "featured" : ""}`, href: `#${t.id}` },
         icon(t.id), h("span", { class: "card-title" }, t.title), h("span", { class: "card-blurb" }, t.blurb)))),
     aboutSection());
 }
@@ -255,12 +267,17 @@ function toolView() {
     h("a", { class: "back", href: "#" }, "← All tools"), copyLinkButton());
   view.append(nav, h("header", { class: "tool-head" }, icon(tool.id), h("div", {},
     h("h1", {}, tool.title), h("p", {}, tool.blurb))));
+  if (tool.id === "scan") {
+    openScanner(view);
+    return view;
+  }
 
   const picker = filePicker();
   const list = h("div", { class: "files" });
   const optsBox = h("div", { class: "options" });
   const status = h("div", { class: "status", role: "status", "aria-live": "polite" });
   const results = h("div", { class: "results" });
+  if (tool.id === "img2pdf") view.append(h("a", { class: "btn scan-link", href: "#scan" }, icon("scan"), "Scan paper with the camera"));
   view.append(picker, list, optsBox, status, results);
 
   const refresh = () => {
@@ -275,6 +292,25 @@ function toolView() {
   currentView = view;
   refresh();
   return view;
+}
+
+// The scanner (scan.js) and its styles are only loaded when it's opened.
+let scanner = null;
+async function openScanner(view) {
+  const box = h("div", {}, h("p", { class: "hint", role: "status" }, "Preparing scanner…"));
+  view.append(box);
+  try {
+    const [module] = await Promise.all([import("./scan.js"), document.querySelector('link[href="scan.css"]') || new Promise((resolve, reject) => {
+      document.head.append(h("link", { rel: "stylesheet", href: "scan.css", onload: resolve, onerror: reject }));
+    })]);
+    scanner = module;
+    if (view.isConnected) box.replaceChildren(scanner.scanView({ h, icon, fmtSize }));
+  } catch (e) {
+    console.error(e);
+    document.querySelector('link[href="scan.css"]')?.remove();
+    box.replaceChildren(h("p", { class: "notice" }, "The scanner didn't load. Check your connection, then try again."),
+      h("button", { type: "button", class: "btn primary", onclick: () => location.reload() }, "Try again"));
+  }
 }
 
 // Copies this tool's address (always its own name, even if it was opened by an

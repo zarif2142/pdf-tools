@@ -142,6 +142,12 @@ main { flex: 1; padding-bottom: 32px; }
   text-decoration: none;
   transition: border-color .15s, transform .15s;
 }
+.card.featured { grid-column: 1 / -1; background: var(--accent); border-color: var(--accent); color: var(--accent-text); padding: 20px; }
+.card.featured .icon { color: inherit; width: 34px; height: 34px; }
+.card.featured .card-title { font-size: 21px; }
+.card.featured .card-blurb { color: inherit; font-size: 16px; }
+.scan-link { align-self: flex-start; min-height: 48px; margin-bottom: 12px; }
+.scan-link .icon { width: 24px; height: 24px; }
 .card:hover { border-color: var(--accent); }
 .card:active { transform: scale(.99); }
 .card:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
