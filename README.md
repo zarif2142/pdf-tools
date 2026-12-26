@@ -118,6 +118,14 @@ python3 scripts/serve.py
 
 Then open http://127.0.0.1:8765.
 
+### Test the scanner's logic
+
+```bash
+node --test tests/*.mjs
+```
+
+Needs Node 22.7 or newer, nothing to install.
+
 ### Deploy
 
 Pushing to `main` publishes `web/` with GitHub Pages
