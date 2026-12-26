@@ -264,7 +264,7 @@ window.addEventListener("beforeinstallprompt", (e) => { e.preventDefault(); inst
 window.addEventListener("appinstalled", () => { installPrompt = null; refreshInstall(); });
 
 function installSteps() {
-  if (IOS) return ["Open this page in Safari.", "Tap the Share button (a square with an arrow pointing up).", "Scroll down and tap Add to Home Screen, then Add."];
+  if (IOS) return ["Open this page in Safari.", "Tap the Share button (a square with an arrow pointing up). If you don't see it, tap the three dots first.", "Scroll down and tap Add to Home Screen, then Add."];
   if (/SamsungBrowser/.test(navigator.userAgent)) return ["Tap the menu button (three lines, at the bottom).", "Tap Add page to, or Add to.", "Tap Home screen, then Add."];
   if (/Android/.test(navigator.userAgent)) return ["Open this page in Chrome.", "Tap the menu button (three dots, at the top).", "Tap Install app or Add to Home screen, then Install."];
   return null;

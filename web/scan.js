@@ -230,7 +230,7 @@ function cameraScreen(target = null) {
     onclick: () => { facing = facing === "environment" ? "user" : "environment"; begin(); }, "aria-label": "Switch camera" }, "Switch");
   const shutter = h("button", { type: "button", class: "shutter", "aria-label": "Take photo", disabled: true, onclick: shoot });
   const pick = photoInput({ target });
-  const view = h("div", { class: "scan-camera" }, video, svg,
+  const view = h("div", { class: "scan-camera" }, h("h2", { class: "sr-only", tabindex: "-1" }, "Camera"), video, svg,
     h("div", { class: "cam-top" }, h("button", { type: "button", class: "cam-btn", onclick: goBack }, "✕ Close"), flash, swap),
     hint,
     h("div", { class: "cam-bottom" },
@@ -349,7 +349,7 @@ function cameraScreen(target = null) {
 // ------------------------------------------------------- photos coming in ---
 
 function busyScreen(text) {
-  show(h("div", { class: "scan-busy" }, title(text), h("progress")), { back: home });
+  show(h("div", { class: "scan-busy" }, title(text), h("progress", { "aria-label": "Progress" })), { back: home });
 }
 
 function takeFiles(files, target) {
@@ -601,7 +601,13 @@ function listScreen(focus) {
   draft = null;
   const n = pages.length;
   const pick = photoInput();
-  const change = (next, label, u = null) => { pages = next; undo = u; saved = false; listScreen(label); };
+  // stays at the same place in the list, however long it is
+  const change = (next, label, u = null) => {
+    const y = window.scrollY;
+    pages = next; undo = u; saved = false;
+    listScreen(label);
+    window.scrollTo(0, y);
+  };
   const icn = (label, glyph, onclick, disabled) => h("button", { type: "button", class: "icon-btn", "aria-label": label, title: label, disabled, onclick }, glyph);
 
   const rows = pages.map((p, i) => {
@@ -616,8 +622,8 @@ function listScreen(focus) {
         h("strong", {}, `Page ${i + 1}`),
         h("div", { class: "scan-page-tools" },
           button("Edit", () => editScreen(p)),
-          icn(`Move ${name} up`, "↑", () => change(movePage(pages, i, i - 1), `Move page ${i} up`), i === 0),
-          icn(`Move ${name} down`, "↓", () => change(movePage(pages, i, i + 1), `Move page ${i + 2} down`), i === n - 1),
+          icn(`Move ${name} up`, "↑", () => change(movePage(pages, i, i - 1), [`Move page ${i} up`, `Move page ${i} down`]), i === 0),
+          icn(`Move ${name} down`, "↓", () => change(movePage(pages, i, i + 1), [`Move page ${i + 2} down`, `Move page ${i + 2} up`]), i === n - 1),
           icn(`Copy ${name}`, "⧉", () => change([...pages.slice(0, i + 1), { ...p, id: nextId++ }, ...pages.slice(i + 1)], `Copy ${name}`)),
           icn(`Delete ${name}`, "✕", () => change(pages.filter((x) => x !== p), null, { page: p, at: i })))));
   });
@@ -625,15 +631,20 @@ function listScreen(focus) {
   const size = pages.reduce((s, p) => s + p.bytes, 0);
   show(h("div", { class: "scan-list" },
     topRow(n ? `Your pages (${n})` : "No pages left"), noticeBox(),
-    gone && h("p", { class: "scan-notice", role: "status" }, `Page ${gone.at + 1} deleted.`,
-      button("Undo", () => change([...pages.slice(0, gone.at), gone.page, ...pages.slice(gone.at)], null))),
     n > 0 && h("p", { class: "hint" }, `About ${fmtSize(size)} as a PDF. Pages are not saved until you make the PDF.`),
     h("ol", { class: "scan-pages" }, rows),
     button("Add from your photos", () => pick.click()),
-    h("div", { class: "scan-actions stick" }, button("Add another page", () => cameraScreen(), n ? "" : "primary"),
+    h("div", { class: "scan-actions stick" },
+      gone && h("p", { class: "scan-notice", role: "status" }, `Page ${gone.at + 1} deleted.`,
+        button("Undo", () => change([...pages.slice(0, gone.at), gone.page, ...pages.slice(gone.at)], `Edit page ${gone.at + 1}`))),
+      button("Add another page", () => cameraScreen(), n ? "" : "primary"),
       n > 0 && button("Make PDF", makeScreen, "primary")),
     pick), { back: leaveList });
-  if (focus) root.querySelector(`[aria-label="${focus}"]:not(:disabled)`)?.focus({ preventScroll: true });
+  // the first of these that can be used: page 1 has no working Move up
+  for (const label of [focus || []].flat()) {
+    const b = root.querySelector(`[aria-label="${label}"]:not(:disabled)`);
+    if (b) { b.focus({ preventScroll: true }); break; }
+  }
 }
 
 function leaveList() {
@@ -675,7 +686,7 @@ function makeScreen() {
 async function makePdf(name) {
   const n = pages.length, list = [...pages];
   const text = h("p", { class: "scan-progress", role: "status" }, "Getting ready…");
-  const bar = h("progress", { max: "1", value: "0" });
+  const bar = h("progress", { max: "1", value: "0", "aria-label": "Progress" });
   show(h("div", { class: "scan-busy" }, title("Making your PDF"), text, bar, button("Stop", goBack)), { back: makeScreen });
   const mine = screen, here = () => screen === mine;
   const say = (words, part) => { text.textContent = words; bar.value = part; };

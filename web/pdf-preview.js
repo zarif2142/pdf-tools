@@ -27,6 +27,7 @@ export function pdfPreview({ h, openPdfjs }, data) {
     }
   }, { root: view, rootMargin: "800px 0px" });
 
+  const pageCanvas = (n) => h("canvas", { role: "img", "aria-label": `Page ${n}` });
   const pageWidth = () => Math.max(120, view.clientWidth - 20) * ZOOMS[zoom];
 
   function layout() {
@@ -42,7 +43,7 @@ export function pdfPreview({ h, openPdfjs }, data) {
       let scale = (want * Math.min(3, window.devicePixelRatio || 1)) / p.w;
       scale *= Math.min(1, Math.sqrt(MAX_PIXELS / (p.w * p.h * scale * scale)));
       const viewport = p.page.getViewport({ scale });
-      const canvas = document.createElement("canvas");
+      const canvas = pageCanvas(p.page.pageNumber);
       canvas.width = Math.floor(viewport.width);
       canvas.height = Math.floor(viewport.height);
       await p.page.render({ canvas, canvasContext: canvas.getContext("2d"), viewport, intent: "print" }).promise;
@@ -95,7 +96,7 @@ export function pdfPreview({ h, openPdfjs }, data) {
       const page = await doc.getPage(i);
       if (closed) return;
       const { width, height } = page.getViewport({ scale: 1 });
-      const canvas = h("canvas", { role: "img", "aria-label": `Page ${i}` });
+      const canvas = pageCanvas(i);
       const box = h("div", { class: "pv-page" }, canvas);
       pages.push({ box, canvas, page, w: width, h: height, seen: false, drawn: 0 });
       view.append(box);

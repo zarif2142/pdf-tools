@@ -112,7 +112,7 @@ async function render(page) {
   if (page.quality) { free(canvas); return { ...out, blob: jpeg }; }
   // detail grows more slowly than pixel count
   const real = fitSize(f.full.w, f.full.h, Infinity, QUALITIES.balanced.maxSide);
-  out.bytes = Math.round(jpeg.size * ((real.w * real.h) / (f.w * f.h)) ** 0.88);
+  out.bytes = Math.round(jpeg.size * ((real.w * real.h) / (f.w * f.h)) ** 0.82);
   out.bitmap = canvas.transferToImageBitmap();
   return out;
 }

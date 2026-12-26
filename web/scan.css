@@ -33,6 +33,7 @@
 /* the main button never needs scrolling to */
 .scan-actions.stick { position: sticky; bottom: 0; z-index: 5; padding: 8px 0 max(8px, env(safe-area-inset-bottom)); background: var(--bg); }
 .scan-pair > .btn, .scan-tools > .btn { flex: 1 1 0; min-width: min-content; padding-inline: 10px; }
+.scan .btn.ghost { min-height: 48px; }
 .scan-busy { padding: 48px 0; text-align: center; align-items: center; }
 .scan-busy progress { width: min(280px, 80%); accent-color: var(--accent); }
 
@@ -93,6 +94,8 @@ body.scan-full { overflow: hidden; }
 .chips { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 8px; }
 .chip { min-height: 48px; padding: 6px 10px; font: inherit; font-weight: 600; color: var(--text); background: var(--surface); border: 2px solid var(--line); border-radius: 12px; cursor: pointer; }
 .chip[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); }
+/* a tick as well as a colour, for people who can't tell the colours apart */
+.chip[aria-pressed="true"]::before { content: "✓ " / ""; }
 .scan-slider { display: flex; flex-direction: column; font-weight: 600; }
 .scan-slider input { width: 100%; height: 48px; margin: 0; }
 
@@ -101,7 +104,8 @@ body.scan-full { overflow: hidden; }
 .scan-part { display: flex; flex-direction: column; gap: 8px; }
 .scan-part .name-input { min-height: 48px; font-size: 18px; }
 .chip small { display: block; font-weight: 400; font-size: 14px; color: var(--muted); }
-.scan-make .chips { grid-template-columns: repeat(auto-fit, minmax(96px, 1fr)); }
+.scan-make .chips { display: flex; flex-wrap: wrap; }
+.scan-make .chip { flex: 1 1 96px; min-width: min-content; }
 .scan-actions > .scan-notice { flex: 1 1 100%; margin: 0; }
 .scan-notice.ok { background: var(--ok-soft); color: var(--ok); }
 
@@ -118,4 +122,10 @@ body.scan-full { overflow: hidden; }
 
 @media (min-width: 700px) {
   .scan > div:not(.scan-camera) { max-width: 640px; margin-inline: auto; }
+}
+
+/* A phone on its side: a button fixed to the bottom would cover the photo */
+@media (max-height: 520px) {
+  .scan-actions.stick { position: static; }
+  .scan-stage > canvas:first-child, .scan-preview { max-height: 78vh; max-height: 78dvh; }
 }
