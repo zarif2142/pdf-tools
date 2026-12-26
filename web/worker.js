@@ -5,6 +5,9 @@
 // filesystem; nothing is ever written to disk or sent over the network.
 
 // SITE is set by safe-worker.js, which starts this worker.
+// A page from before safe-worker.js, still open during an update, starts it
+// directly: addresses are then relative to this file, so nothing goes in front.
+self.SITE ??= "";
 importScripts(`${SITE}vendor/qpdf/qpdf.js`); // defines the global factory `Module`
 importScripts(`${SITE}fill-core.js`); // defines FillCore
 importScripts(`${SITE}edit-core.js`); // defines EditCore
