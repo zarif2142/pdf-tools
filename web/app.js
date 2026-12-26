@@ -5,6 +5,8 @@
 import { imagesToPdf } from "./images-to-pdf.js";
 import { convertImage, OUTPUT_TYPES } from "./images.js";
 import { makeZip } from "./zip.js";
+import { pdfPreview } from "./pdf-preview.js";
+import { safeWorker, SITE } from "./safe-worker.js";
 import { fillSignView, disposeFillSign } from "./fill-sign.js";
 import { docEditView, disposeDocEdit } from "./doc-edit.js";
 
@@ -73,7 +75,7 @@ const qpdfRange = ([a, b]) => (a === b ? `${a}` : `${a}-${b}`); // qpdf accepts 
 // Each job gets a brand-new worker that is destroyed when it finishes.
 function job(msg, onProgress) {
   return new Promise((resolve, reject) => {
-    const w = new Worker("worker.js");
+    const w = safeWorker("worker.js");
     w.onmessage = ({ data }) => {
       if (data.type === "progress") return onProgress?.(data.text, data.frac);
       w.terminate();
@@ -94,10 +96,9 @@ let pdfjsWorker = null;
 async function pdfjs() {
   if (!pdfjsLib) {
     pdfjsLib = await import("./vendor/pdfjs/pdf.min.mjs");
-    pdfjsLib.GlobalWorkerOptions.workerSrc = "vendor/pdfjs/pdf.worker.min.mjs";
     // One long-lived worker shared by every document, so closing one document
     // can never tear down the worker another document is still using.
-    pdfjsWorker = new pdfjsLib.PDFWorker();
+    pdfjsWorker = new pdfjsLib.PDFWorker({ port: safeWorker("vendor/pdfjs/pdf.worker.min.mjs", { module: true }) });
   }
   return pdfjsLib;
 }
@@ -111,10 +112,10 @@ async function openPdfjs(data, password) {
     isEvalSupported: false,
     enableXfa: false,
     fontExtraProperties: true, // font names and bold/italic, for matching fonts when editing text
-    cMapUrl: "vendor/pdfjs/cmaps/",
-    standardFontDataUrl: "vendor/pdfjs/standard_fonts/",
-    wasmUrl: "vendor/pdfjs/wasm/",
-    iccUrl: "vendor/pdfjs/iccs/",
+    cMapUrl: `${SITE}vendor/pdfjs/cmaps/`,
+    standardFontDataUrl: `${SITE}vendor/pdfjs/standard_fonts/`,
+    wasmUrl: `${SITE}vendor/pdfjs/wasm/`,
+    iccUrl: `${SITE}vendor/pdfjs/iccs/`,
   });
   const doc = await task.promise;
   doc.close = () => task.destroy(); // frees the document (the shared worker stays)
@@ -150,6 +151,9 @@ const ICONS = {
   info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/>',
   edit: '<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="m13.5 6.5 4 4"/>',
   sign: '<path d="M3 17c3-1 4-6 6-6s1 5 3 5 2-3 4-3 2 2 5 2"/><path d="M4 21h16"/>',
+  scan: '<path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3"/><path d="M8 9h8M8 12h8M8 15h5"/>',
+  camera: '<path d="M4 8h3l2-3h6l2 3h3a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z"/><circle cx="12" cy="13" r="3.5"/>',
+  photos: '<rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="10" r="2"/><path d="m21 16-5-5-8 8"/>',
   link: '<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>',
 };
 
@@ -157,6 +161,7 @@ const icon = (name) => h("span", { class: "icon", "aria-hidden": "true",
   html: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${ICONS[name]}</svg>` });
 
 const TOOLS = [
+  { id: "scan", title: "Scan pages", blurb: "Take photos of paper and turn them into a clean PDF.", kind: "scan" },
   { id: "edit", title: "Edit PDF", blurb: "Edit a PDF's text like a document, then save it as a PDF again.", kind: "pdf" },
   { id: "sign", title: "Fill & sign", blurb: "Fill in forms, add a signature, text, dates and check marks.", kind: "pdf" },
   { id: "compress", title: "Compress PDF", blurb: "Make a PDF smaller, e.g. to fit an upload limit.", kind: "pdf" },
@@ -181,6 +186,7 @@ let opts = {};
 let urls = [];
 let busy = false;
 let nextId = 1;
+let updated = false; // a newer version of the site has taken over (see the end of this file)
 
 function resetState() {
   urls.forEach((u) => URL.revokeObjectURL(u));
@@ -191,6 +197,8 @@ function resetState() {
   thumbCache = new Map();
   disposeFillSign();
   disposeDocEdit();
+  scanner?.disposeScan();
+  closePreview();
   items = [];
   opts = {};
   busy = false;
@@ -204,14 +212,22 @@ const ALIASES = {
   "pdf-to-image": "pdf2img",
   protect: "lock",
   metadata: "clean",
+  "scan-pages": "scan",
+  scanner: "scan",
 };
 
 function route() {
   const hash = location.hash.slice(1).toLowerCase();
   const id = ALIASES[hash] || hash;
   const t = TOOLS.find((x) => x.id === id);
+  if (tool?.id === "scan") {
+    if (t === tool) return;
+    // scanned pages exist only in this tab, so ask before dropping them
+    if (scanner && !scanner.okToLeaveScan()) { history.pushState(null, "", "#scan"); return; }
+  }
   resetState();
   tool = t || null;
+  if (updated) return location.reload(); // nothing is open now, so it's safe
   render();
   window.scrollTo(0, 0);
 }
@@ -232,9 +248,44 @@ function homeView() {
         h("strong", {}, "Your files never leave this device:"),
         " everything happens inside your browser, and this page is blocked from uploading anything.")),
     h("nav", { class: "grid", "aria-label": "Tools" },
-      TOOLS.map((t) => h("a", { class: "card", href: `#${t.id}` },
+      TOOLS.map((t) => h("a", { class: `card ${t.id === "scan" ? "featured" : ""}`, href: `#${t.id}` },
         icon(t.id), h("span", { class: "card-title" }, t.title), h("span", { class: "card-blurb" }, t.blurb)))),
-    aboutSection());
+    installSection(), aboutSection());
+}
+
+// ------------------------------------------------------------- install ---
+
+// Chrome, Edge and Samsung Internet say when the site can be installed and let
+// our own button ask. Elsewhere there are only the steps in the browser's menu.
+let installPrompt = null;
+const isInstalled = () => matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
+const refreshInstall = () => document.querySelector(".install")?.replaceWith(installSection());
+window.addEventListener("beforeinstallprompt", (e) => { e.preventDefault(); installPrompt = e; refreshInstall(); });
+window.addEventListener("appinstalled", () => { installPrompt = null; refreshInstall(); });
+
+function installSteps() {
+  if (IOS) return ["Open this page in Safari.", "Tap the Share button (a square with an arrow pointing up). If you don't see it, tap the three dots first.", "Scroll down and tap Add to Home Screen, then Add."];
+  if (/SamsungBrowser/.test(navigator.userAgent)) return ["Tap the menu button (three lines, at the bottom).", "Tap Add page to, or Add to.", "Tap Home screen, then Add."];
+  if (/Android/.test(navigator.userAgent)) return ["Open this page in Chrome.", "Tap the menu button (three dots, at the top).", "Tap Install app or Add to Home screen, then Install."];
+  return null;
+}
+
+function installSection() {
+  const box = h("section", { class: "install" });
+  const steps = installSteps();
+  if (isInstalled() || (!installPrompt && !steps)) box.hidden = true;
+  else if (installPrompt) {
+    box.append(h("div", {}, h("strong", {}, "Put PDF Tools on your home screen"), h("span", {}, "It opens like an app and works without internet.")),
+      h("button", { type: "button", class: "btn primary", onclick: async () => {
+        const asked = installPrompt;
+        installPrompt = null; // the browser allows each one to be used once
+        try { await asked.prompt(); await asked.userChoice; } catch (e) { console.error(e); }
+        refreshInstall();
+      } }, "Install app"));
+  } else {
+    box.append(h("details", {}, h("summary", {}, "Put PDF Tools on your home screen"), h("ol", {}, steps.map((s) => h("li", {}, s)))));
+  }
+  return box;
 }
 
 function aboutSection() {
@@ -255,12 +306,17 @@ function toolView() {
     h("a", { class: "back", href: "#" }, "← All tools"), copyLinkButton());
   view.append(nav, h("header", { class: "tool-head" }, icon(tool.id), h("div", {},
     h("h1", {}, tool.title), h("p", {}, tool.blurb))));
+  if (tool.id === "scan") {
+    openScanner(view);
+    return view;
+  }
 
   const picker = filePicker();
   const list = h("div", { class: "files" });
   const optsBox = h("div", { class: "options" });
   const status = h("div", { class: "status", role: "status", "aria-live": "polite" });
   const results = h("div", { class: "results" });
+  if (tool.id === "img2pdf") view.append(h("a", { class: "btn scan-link", href: "#scan" }, icon("scan"), "Scan paper with the camera"));
   view.append(picker, list, optsBox, status, results);
 
   const refresh = () => {
@@ -275,6 +331,25 @@ function toolView() {
   currentView = view;
   refresh();
   return view;
+}
+
+// The scanner (scan.js) and its styles are only loaded when it's opened.
+let scanner = null;
+async function openScanner(view) {
+  const box = h("div", {}, h("p", { class: "hint", role: "status" }, "Preparing scanner…"));
+  view.append(box);
+  try {
+    const [module] = await Promise.all([import("./scan.js"), document.querySelector('link[href="scan.css"]') || new Promise((resolve, reject) => {
+      document.head.append(h("link", { rel: "stylesheet", href: "scan.css", onload: resolve, onerror: reject }));
+    })]);
+    scanner = module;
+    if (view.isConnected) box.replaceChildren(scanner.scanView({ h, icon, fmtSize, job, openPdfjs, doubleCheck, cleanName }));
+  } catch (e) {
+    console.error(e);
+    document.querySelector('link[href="scan.css"]')?.remove();
+    box.replaceChildren(h("p", { class: "notice" }, "The scanner didn't load. Check your connection, then try again."),
+      h("button", { type: "button", class: "btn primary", onclick: () => location.reload() }, "Try again"));
+  }
 }
 
 // Copies this tool's address (always its own name, even if it was opened by an
@@ -927,6 +1002,8 @@ async function runImg2pdf() {
   const name = `${title}.pdf`;
   setStatus(`Done. ${built.pages} page${built.pages === 1 ? "" : "s"}.`, null, "ok");
   showResults([{ name, data: r.files[0].data, type: "application/pdf" }]);
+  preview = pdfPreview({ h, openPdfjs }, r.files[0].data);
+  currentView.results.querySelector(".result-list").after(preview.el);
 }
 
 // --- convert images
@@ -970,7 +1047,14 @@ async function runConvert() {
 
 // -------------------------------------------------------------- results ---
 
+let preview = null; // the PDF shown under the results, if any
+function closePreview() {
+  preview?.close();
+  preview = null;
+}
+
 function showResults(files, zipName) {
+  closePreview();
   const box = currentView.results;
   box.replaceChildren();
   const entries = files.map((f) => {
@@ -1055,7 +1139,17 @@ function clearViews() {
 
 // ---------------------------------------------------------------- start ---
 
+// After an update the new version's files replace the old ones, and this page
+// would load new files next to its old code. It reloads the next time nothing
+// is open: right away on the home page, otherwise when the tool is left.
 if ("serviceWorker" in navigator && location.protocol === "https:") {
+  let first = !navigator.serviceWorker.controller; // taking over on the first visit isn't an update
+  navigator.serviceWorker.addEventListener("controllerchange", () => {
+    if (first) { first = false; return; }
+    if (updated) return;
+    updated = true;
+    if (!tool) location.reload();
+  });
   navigator.serviceWorker.register("sw.js").catch(() => {});
 }
 clearViews(); // files opened in an earlier visit

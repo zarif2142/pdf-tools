@@ -16,6 +16,12 @@ const CORE = [
   "images-to-pdf.js",
   "zip.js",
   "worker.js",
+  "safe-worker.js",
+  "pdf-preview.js",
+  "scan.js",
+  "scan-core.js",
+  "scan-worker.js",
+  "scan.css",
   "fill-core.js",
   "edit-core.js",
   "fill-sign.js",
@@ -50,7 +56,10 @@ const CORE = [
 ];
 
 self.addEventListener("install", (e) => {
-  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(CORE)).then(() => self.skipWaiting()));
+  // "reload" skips the browser's own cache, which can hold files up to ten
+  // minutes old: without it a new version could be stored with old files in it
+  const fresh = CORE.map((f) => new Request(f, { cache: "reload" }));
+  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(fresh)).then(() => self.skipWaiting()));
 });
 
 self.addEventListener("activate", (e) => {
